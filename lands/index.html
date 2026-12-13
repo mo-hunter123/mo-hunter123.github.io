@@ -828,7 +828,11 @@ if(navigator.geolocation){navigator.geolocation.watchPosition(p=>{
 else gpsMsg='This browser has no GPS access.';
 
 /* ---------- helpers ---------- */
-const colorFor=name=>{let h=0;for(const c of (name||'').toLowerCase())h=(h*31+c.charCodeAt(0))%360;return `hsl(${h},85%,55%)`};
+const famKey=name=>(name||'').toLowerCase().replace(/\s+/g,'').slice(0,5);
+const PALETTE=['#e6261f','#0a5cff','#ffb400','#00a05a','#b03fe0','#ff6a00','#00b8d9','#ff3d9a','#7a5c2e','#9acd32','#ffffff','#1a1a6e','#00e5a0','#c2185b','#8d99ae','#ffe600'];
+function famColors(){const first={};for(const l of lands){const k=famKey(l.family);const t=l.created||'';if(!(k in first)||t<first[k])first[k]=t}
+  const keys=Object.keys(first).sort((a,b)=>first[a]<first[b]?-1:first[a]>first[b]?1:a<b?-1:1);const m={};keys.forEach((k,i)=>m[k]=i<PALETTE.length?PALETTE[i]:`hsl(${(i*137.5)%360},80%,52%)`);return m}
+let FC={};const colorOf=l=>FC[famKey(l.family)]||'#1f7a4d';
 function area(pts){ // geodesic polygon area in m²
   if(pts.length<3)return 0;const R=6378137,rad=Math.PI/180;let s=0;
   for(let i=0;i<pts.length;i++){const [a1,o1]=pts[i],[a2,o2]=pts[(i+1)%pts.length];s+=(o2-o1)*rad*(2+Math.sin(a1*rad)+Math.sin(a2*rad))}
@@ -850,11 +854,11 @@ function download(name,text,type){const a=document.createElement('a');a.href=URL
 /* ---------- state ---------- */
 let lands=[],layers={},mode='list',draft=null,draftLayer=L.layerGroup().addTo(map);
 
-function drawLands(){
+function drawLands(){FC=famColors();
   Object.values(layers).forEach(l=>map.removeLayer(l));layers={};
   for(const l of lands){
     if(draft&&draft.id===l.id&&mode!=='list')continue;
-    const poly=L.polygon(l.points,{color:l.color,weight:3,fillOpacity:.25});
+    const poly=L.polygon(l.points,{color:colorOf(l),weight:3,fillOpacity:.25});
     poly.bindTooltip(l.family+(l.label?' · '+l.label:''),{permanent:true,direction:'center',className:'lbl'});
     poly.on('click',()=>openForm(l));
     poly.addTo(map);layers[l.id]=poly;
@@ -867,12 +871,12 @@ try{if(localStorage.getItem('panelHidden')==='1')setPanel(false)}catch(e){}
 /* ---------- views ---------- */
 function renderList(){
   mode='list';draft=null;draftLayer.clearLayers();drawLands();
-  const fams=[...new Set(lands.map(l=>l.family))];
+  const fams=[...new Set(lands.map(l=>famKey(l.family)))];
   panel.innerHTML=`<div class="row"><button class="pri" id="newBtn">+ Mark a new land</button>${homeLand()?'<button id="homeBtn">⌂ Home land</button>':''}${lands.length?'<button id="fitBtn">Show all</button>':''}</div>
   ${lands.length?`<p class="hint" style="margin-top:10px">${lands.length} land${lands.length>1?'s':''} · ${fams.length} famil${fams.length>1?'ies':'y'} · tap one to edit</p>`:'<p class="hint" style="margin-top:10px">No lands yet. Press “Mark a new land”, then tap each corner on the map — or walk to each corner and press “Add my position”.</p>'}
   <div id="items"></div>
   ${lands.length?'<div class="row backup"><button id="bkBtn">💾 Save backup to phone (.json)</button></div>':''}`;
-  $('#items').innerHTML=lands.slice().sort((a,b)=>a.family.localeCompare(b.family)).map(l=>`<div class="item" data-id="${esc(l.id)}"><span class="sw" style="background:${l.color}"></span><div><b>${esc(l.family)}${l===homeLand()?' ⌂':''}</b><small>${esc(l.label||'—')} · ${fmtArea(area(l.points))}</small></div>${firstImg(l)?`<img src="${srcOf(firstImg(l))}" alt="">`:''}${l.media.length?`<span class="cnt">${l.media.length} 📎</span>`:''}</div>`).join('');
+  $('#items').innerHTML=lands.slice().sort((a,b)=>famKey(a.family).localeCompare(famKey(b.family))||a.family.localeCompare(b.family)).map(l=>`<div class="item" data-id="${esc(l.id)}"><span class="sw" style="background:${colorOf(l)}"></span><div><b>${esc(l.family)}${l===homeLand()?' ⌂':''}</b><small>${esc(l.label||'—')} · ${fmtArea(area(l.points))}</small></div>${firstImg(l)?`<img src="${srcOf(firstImg(l))}" alt="">`:''}${l.media.length?`<span class="cnt">${l.media.length} 📎</span>`:''}</div>`).join('');
   panel.querySelectorAll('.item').forEach(el=>el.onclick=()=>{const l=lands.find(x=>x.id===el.dataset.id);map.fitBounds(L.polygon(l.points).getBounds(),{padding:[30,30]});openForm(l)});
   $('#newBtn').onclick=()=>startDraw({id:uid(),family:'',label:'',notes:'',media:[],points:[],isNew:true});
   if($('#fitBtn'))$('#fitBtn').onclick=fitAll;
@@ -884,7 +888,6 @@ function fitAll(){if(lands.length)map.fitBounds(L.featureGroup(Object.values(lay
 function startDraw(d){draft={...d,points:d.points.map(p=>[...p])};mode='draw';drawLands();renderDraw()}
 function renderDraw(){
   draftLayer.clearLayers();
-  const c=draft.color||colorFor(draft.family)||'#1f7a4d';
   if(draft.points.length)L.polygon(draft.points,{color:'#ffd400',weight:3,dashArray:'6 6',fillOpacity:.15,interactive:false}).addTo(draftLayer);
   draft.points.forEach((p,i)=>{const m=L.marker(p,{draggable:true,icon:L.divIcon({className:'vtx',iconSize:[18,18]})}).addTo(draftLayer);
     m.on('drag',e=>{const ll=e.target.getLatLng();draft.points[i]=[ll.lat,ll.lng]});m.on('dragend',renderDraw)});
@@ -931,8 +934,6 @@ function openForm(l,fromDraw){
   if($('#delB'))$('#delB').onclick=()=>{const b=$('#delB');if(b.dataset.sure){dbDel(draft.id);lands=lands.filter(x=>x.id!==draft.id);renderList()}else{b.dataset.sure=1;b.textContent='Tap again to delete for good'}};
   $('#f').onsubmit=async e=>{e.preventDefault();
     const rec={id:draft.id,family:$('#fam').value.trim(),label:$('#lab').value.trim(),notes:$('#notes').value.trim(),media:draft.media,points:draft.points,created:draft.created||new Date().toISOString(),updated:new Date().toISOString()};
-    const same=lands.find(x=>x.family.toLowerCase()===rec.family.toLowerCase()&&x.id!==rec.id);
-    rec.color=same?same.color:(draft.color&&!draft.isNew&&lands.find(x=>x.id===rec.id)?.family===rec.family?draft.color:colorFor(rec.family));
     rec.home=$('#homeChk').checked;
     if(rec.home)for(const x of lands)if(x.home&&x.id!==rec.id){x.home=false;await dbPut(x)}
     lands=lands.filter(x=>x.id!==rec.id).concat(rec);await dbPut(rec);renderList()};
@@ -947,7 +948,8 @@ async function saveBackup(){const out=[];for(const l of lands){const media=[];fo
   download('family-lands-'+stamp()+'.json',JSON.stringify({app:'family-lands',version:2,lands:out}),'application/json');flash('Backup saved to your Downloads folder')}
 $('#expKml').onclick=()=>{
   const x=s=>esc(s);
-  const pm=lands.map(l=>`<Placemark><name>${x(l.family)}${l.label?' - '+x(l.label):''}</name><description>${x(l.notes)} | ${x(fmtArea(area(l.points)))}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${l.points.concat([l.points[0]]).map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
+  FC=famColors();const kc=c=>{const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;const v=x.fillStyle.replace('#','');return v.length===6?'ff'+v.slice(4,6)+v.slice(2,4)+v.slice(0,2):'ff00ff00'};
+  const pm=lands.map(l=>`<Placemark><Style><LineStyle><color>${kc(colorOf(l))}</color><width>3</width></LineStyle><PolyStyle><color>${'55'+kc(colorOf(l)).slice(2)}</color></PolyStyle></Style><name>${x(l.family)}${l.label?' - '+x(l.label):''}</name><description>${x(l.notes)} | ${x(fmtArea(area(l.points)))}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${l.points.concat([l.points[0]]).map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
   download('family-lands-'+stamp()+'.kml',`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Family lands</name>${pm}</Document></kml>`,'application/vnd.google-earth.kml+xml');$('#menu').classList.remove('open')};
 $('#impBtn').onclick=()=>$('#impFile').click();
 $('#impFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());for(const l of (data.lands||[])){if(!Array.isArray(l.points)||l.points.length<3)continue;norm(l);for(const m of l.media)if(m.type==='video'&&typeof m.data==='string')m.data=await (await fetch(m.data)).blob();lands=lands.filter(x=>x.id!==l.id).concat(l);await dbPut(l)}renderList();fitAll()}catch(err){panel.insertAdjacentHTML('afterbegin','<p class="hint" style="color:var(--red)">That file could not be read.</p>')}$('#menu').classList.remove('open');e.target.value=''};
