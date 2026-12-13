@@ -711,6 +711,13 @@ textarea{min-height:60px}
 #viewer{position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:calc(50px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
 #viewer img,#viewer video{max-width:100%;max-height:100%}
 #viewer .close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;background:#fff;color:#000}
+.sw{border:1px solid rgba(0,0,0,.25)}
+.fam{padding:12px 0;border-bottom:1px solid var(--line)}
+.fam .top{display:flex;align-items:center;gap:8px;margin-bottom:8px}.fam .top small{color:var(--mute)}
+.paints{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.paints button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;font-size:13px;min-height:56px}
+.paints i{width:24px;height:24px;border-radius:50%;border:1px solid rgba(0,0,0,.3);display:block}
+.paints button.on{border:2px solid var(--ink);font-weight:700}
 .item .cnt{font-size:12px;color:var(--mute);margin-left:4px}
 .stat{font-size:15px;margin:6px 0}
 .menu{display:none;position:absolute;right:10px;top:calc(56px + env(safe-area-inset-top));z-index:1000;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;flex-direction:column;gap:6px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
@@ -728,7 +735,7 @@ textarea{min-height:60px}
 </head>
 <body>
 <header>
-  <h1>Family land borders <span class="ver">v1.0.0</span></h1>
+  <h1>Family land borders <span class="ver">v1.1.0</span></h1>
   <button id="layerBtn">Map</button>
   <button id="menuBtn">⋯</button>
 </header>
@@ -833,7 +840,9 @@ const famKey=name=>(name||'').toLowerCase().replace(/\s+/g,'').slice(0,5);
 const PALETTE=['#e6261f','#0a5cff','#ffb400','#00a05a','#b03fe0','#ff6a00','#00b8d9','#ff3d9a','#7a5c2e','#9acd32','#ffffff','#1a1a6e','#00e5a0','#c2185b','#8d99ae','#ffe600'];
 function famColors(){const first={};for(const l of lands){const k=famKey(l.family);const t=l.created||'';if(!(k in first)||t<first[k])first[k]=t}
   const keys=Object.keys(first).sort((a,b)=>first[a]<first[b]?-1:first[a]>first[b]?1:a<b?-1:1);const m={};keys.forEach((k,i)=>m[k]=i<PALETTE.length?PALETTE[i]:`hsl(${(i*137.5)%360},80%,52%)`);return m}
-let FC={};const colorOf=l=>FC[famKey(l.family)]||'#1f7a4d';
+const PAINTS={blue:['Blue','#1565ff'],gold:['Gold','#d4a017'],gray:['Gray','#8a8f98'],white:['White','#ffffff'],green:['Green','#1fa34a']};
+function famPaints(){const m={},t={};for(const l of lands){if(!l.paint||!PAINTS[l.paint])continue;const k=famKey(l.family),s=l.paintAt||'';if(!(k in m)||s>t[k]){m[k]=l.paint;t[k]=s}}return m}
+let FC={},FP={};const colorOf=l=>{const k=famKey(l.family);return FP[k]?PAINTS[FP[k]][1]:(FC[k]||'#1f7a4d')};
 function area(pts){ // geodesic polygon area in m²
   if(pts.length<3)return 0;const R=6378137,rad=Math.PI/180;let s=0;
   for(let i=0;i<pts.length;i++){const [a1,o1]=pts[i],[a2,o2]=pts[(i+1)%pts.length];s+=(o2-o1)*rad*(2+Math.sin(a1*rad)+Math.sin(a2*rad))}
@@ -855,7 +864,7 @@ function download(name,text,type){const a=document.createElement('a');a.href=URL
 /* ---------- state ---------- */
 let lands=[],layers={},mode='list',draft=null,draftLayer=L.layerGroup().addTo(map);
 
-function drawLands(){FC=famColors();
+function drawLands(){FC=famColors();FP=famPaints();
   Object.values(layers).forEach(l=>map.removeLayer(l));layers={};
   for(const l of lands){
     if(draft&&draft.id===l.id&&mode!=='list')continue;
@@ -876,13 +885,30 @@ function renderList(){
   panel.innerHTML=`<div class="row"><button class="pri" id="newBtn">+ Mark a new land</button>${homeLand()?'<button id="homeBtn">⌂ Home land</button>':''}${lands.length?'<button id="fitBtn">Show all</button>':''}</div>
   ${lands.length?`<p class="hint" style="margin-top:10px">${lands.length} land${lands.length>1?'s':''} · ${fams.length} famil${fams.length>1?'ies':'y'} · tap one to edit</p>`:'<p class="hint" style="margin-top:10px">No lands yet. Press “Mark a new land”, then tap each corner on the map — or walk to each corner and press “Add my position”.</p>'}
   <div id="items"></div>
+  ${lands.length?'<div class="row backup"><button id="colBtn">🎨 Family colours</button></div>':''}
   ${lands.length?'<div class="row backup"><button id="bkBtn">💾 Save backup to phone (.json)</button></div>':''}`;
-  $('#items').innerHTML=lands.slice().sort((a,b)=>famKey(a.family).localeCompare(famKey(b.family))||a.family.localeCompare(b.family)).map(l=>`<div class="item" data-id="${esc(l.id)}"><span class="sw" style="background:${colorOf(l)}"></span><div><b>${esc(l.family)}${l===homeLand()?' ⌂':''}</b><small>${esc(l.label||'—')} · ${fmtArea(area(l.points))}</small></div>${firstImg(l)?`<img src="${srcOf(firstImg(l))}" alt="">`:''}${l.media.length?`<span class="cnt">${l.media.length} 📎</span>`:''}</div>`).join('');
+  $('#items').innerHTML=lands.slice().sort((a,b)=>famKey(a.family).localeCompare(famKey(b.family))||a.family.localeCompare(b.family)).map(l=>`<div class="item" data-id="${esc(l.id)}"><span class="sw" style="background:${colorOf(l)}"></span><div><b>${esc(l.family)}${l===homeLand()?' ⌂':''}</b><small>${FP[famKey(l.family)]?PAINTS[FP[famKey(l.family)]][0]+' · ':''}${esc(l.label||'—')} · ${fmtArea(area(l.points))}</small></div>${firstImg(l)?`<img src="${srcOf(firstImg(l))}" alt="">`:''}${l.media.length?`<span class="cnt">${l.media.length} 📎</span>`:''}</div>`).join('');
   panel.querySelectorAll('.item').forEach(el=>el.onclick=()=>{const l=lands.find(x=>x.id===el.dataset.id);map.fitBounds(L.polygon(l.points).getBounds(),{padding:[30,30]});openForm(l)});
   $('#newBtn').onclick=()=>startDraw({id:uid(),family:'',label:'',notes:'',media:[],points:[],isNew:true});
   if($('#fitBtn'))$('#fitBtn').onclick=fitAll;
   if($('#homeBtn'))$('#homeBtn').onclick=goHome;
   if($('#bkBtn'))$('#bkBtn').onclick=saveBackup;
+  if($('#colBtn'))$('#colBtn').onclick=renderColours;
+}
+function renderColours(){
+  mode='colours';drawLands();
+  const groups={};for(const l of lands){const k=famKey(l.family);(groups[k]=groups[k]||[]).push(l)}
+  const keys=Object.keys(groups).sort();
+  panel.innerHTML=`<div class="row"><button id="cBack">← Back to lands</button></div>
+  <p class="hint" style="margin-top:10px">Pick the paint colour for each family. Names that start with the same 5 letters count as one family.</p>
+  ${keys.map(k=>{const g=groups[k],names=[...new Set(g.map(l=>l.family))],cur=FP[k];
+    return `<div class="fam" data-k="${esc(k)}"><div class="top"><span class="sw" style="background:${colorOf(g[0])}"></span><div><b>${esc(names.join(', '))}</b><br><small>${g.length} land${g.length>1?'s':''} · ${cur?PAINTS[cur][0]:'no colour chosen yet'}</small></div></div>
+    <div class="paints">${Object.entries(PAINTS).map(([id,[n,c]])=>`<button type="button" data-p="${id}" class="${cur===id?'on':''}"><i style="background:${c}"></i>${n}</button>`).join('')}</div></div>`}).join('')}`;
+  $('#cBack').onclick=renderList;
+  panel.querySelectorAll('.fam').forEach(el=>el.querySelectorAll('.paints button').forEach(b=>b.onclick=async()=>{
+    const k=el.dataset.k,now=new Date().toISOString();
+    for(const l of lands)if(famKey(l.family)===k){l.paint=b.dataset.p;l.paintAt=now;await dbPut(l)}
+    const top=panel.scrollTop;renderColours();panel.scrollTop=top}));
 }
 function fitAll(){if(lands.length)map.fitBounds(L.featureGroup(Object.values(layers)).getBounds(),{padding:[30,30]})}
 
@@ -934,7 +960,7 @@ function openForm(l,fromDraw){
   $('#backB').onclick=renderList;
   if($('#delB'))$('#delB').onclick=()=>{const b=$('#delB');if(b.dataset.sure){dbDel(draft.id);lands=lands.filter(x=>x.id!==draft.id);renderList()}else{b.dataset.sure=1;b.textContent='Tap again to delete for good'}};
   $('#f').onsubmit=async e=>{e.preventDefault();
-    const rec={id:draft.id,family:$('#fam').value.trim(),label:$('#lab').value.trim(),notes:$('#notes').value.trim(),media:draft.media,points:draft.points,created:draft.created||new Date().toISOString(),updated:new Date().toISOString()};
+    const rec={id:draft.id,family:$('#fam').value.trim(),label:$('#lab').value.trim(),notes:$('#notes').value.trim(),media:draft.media,paint:draft.paint,paintAt:draft.paintAt,points:draft.points,created:draft.created||new Date().toISOString(),updated:new Date().toISOString()};
     rec.home=$('#homeChk').checked;
     if(rec.home)for(const x of lands)if(x.home&&x.id!==rec.id){x.home=false;await dbPut(x)}
     lands=lands.filter(x=>x.id!==rec.id).concat(rec);await dbPut(rec);renderList()};
@@ -949,7 +975,7 @@ async function saveBackup(){const out=[];for(const l of lands){const media=[];fo
   download('family-lands-'+stamp()+'.json',JSON.stringify({app:'family-lands',version:2,lands:out}),'application/json');flash('Backup saved to your Downloads folder')}
 $('#expKml').onclick=()=>{
   const x=s=>esc(s);
-  FC=famColors();const kc=c=>{const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;const v=x.fillStyle.replace('#','');return v.length===6?'ff'+v.slice(4,6)+v.slice(2,4)+v.slice(0,2):'ff00ff00'};
+  FC=famColors();FP=famPaints();const kc=c=>{const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;const v=x.fillStyle.replace('#','');return v.length===6?'ff'+v.slice(4,6)+v.slice(2,4)+v.slice(0,2):'ff00ff00'};
   const pm=lands.map(l=>`<Placemark><Style><LineStyle><color>${kc(colorOf(l))}</color><width>3</width></LineStyle><PolyStyle><color>${'55'+kc(colorOf(l)).slice(2)}</color></PolyStyle></Style><name>${x(l.family)}${l.label?' - '+x(l.label):''}</name><description>${x(l.notes)} | ${x(fmtArea(area(l.points)))}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${l.points.concat([l.points[0]]).map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
   download('family-lands-'+stamp()+'.kml',`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Family lands</name>${pm}</Document></kml>`,'application/vnd.google-earth.kml+xml');$('#menu').classList.remove('open')};
 $('#impBtn').onclick=()=>$('#impFile').click();
