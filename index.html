@@ -676,6 +676,10 @@ header{display:flex;align-items:center;gap:8px;padding:10px max(12px,env(safe-ar
 header h1{font-size:18px;margin:0;flex:1}
 header button{background:rgba(255,255,255,.18);color:#fff;border:0}
 #map{flex:1;min-height:200px;position:relative}
+#handle{display:block;width:100%;min-height:36px;padding:6px;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--mute);font-size:14px;font-weight:600}
+body.collapsed #panel{display:none}
+body.collapsed #handle{padding-bottom:calc(6px + env(safe-area-inset-bottom));color:var(--green)}
+.backup{margin-top:8px}
 #zoomNote{position:absolute;left:50%;transform:translateX(-50%);bottom:22px;z-index:900;background:rgba(0,0,0,.65);color:#fff;font-size:13px;padding:5px 10px;border-radius:8px;width:max-content;max-width:calc(100% - 24px);text-align:center;pointer-events:none}
 .rotbox{display:flex;gap:4px}.rotbox button{min-height:40px;width:42px;padding:0;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.3)}.rotbox .n{color:var(--red)}
 #warn{background:#fff3cd;color:#5c4400;padding:10px 14px;font-size:14px;border-bottom:1px solid #e6d28a}
@@ -735,6 +739,7 @@ textarea{min-height:60px}
 </div>
 <div id="map"></div>
 <div id="viewer" hidden><button class="close" id="vClose">Close</button><div id="vBody"></div></div>
+<button id="handle" type="button">▾ Hide panel</button>
 <div id="panel"></div>
 
 <script>/* @preserve
@@ -855,18 +860,24 @@ function drawLands(){
     poly.addTo(map);layers[l.id]=poly;
   }}
 
+/* ---------- hide / show panel ---------- */
+function setPanel(show){document.body.classList.toggle('collapsed',!show);$('#handle').textContent=show?'▾ Hide panel':'▴ Show panel';setTimeout(()=>map.invalidateSize(),50);try{localStorage.setItem('panelHidden',show?'0':'1')}catch(e){}}
+$('#handle').onclick=()=>setPanel(document.body.classList.contains('collapsed'));
+try{if(localStorage.getItem('panelHidden')==='1')setPanel(false)}catch(e){}
 /* ---------- views ---------- */
 function renderList(){
   mode='list';draft=null;draftLayer.clearLayers();drawLands();
   const fams=[...new Set(lands.map(l=>l.family))];
   panel.innerHTML=`<div class="row"><button class="pri" id="newBtn">+ Mark a new land</button>${homeLand()?'<button id="homeBtn">⌂ Home land</button>':''}${lands.length?'<button id="fitBtn">Show all</button>':''}</div>
   ${lands.length?`<p class="hint" style="margin-top:10px">${lands.length} land${lands.length>1?'s':''} · ${fams.length} famil${fams.length>1?'ies':'y'} · tap one to edit</p>`:'<p class="hint" style="margin-top:10px">No lands yet. Press “Mark a new land”, then tap each corner on the map — or walk to each corner and press “Add my position”.</p>'}
-  <div id="items"></div>`;
+  <div id="items"></div>
+  ${lands.length?'<div class="row backup"><button id="bkBtn">💾 Save backup to phone (.json)</button></div>':''}`;
   $('#items').innerHTML=lands.slice().sort((a,b)=>a.family.localeCompare(b.family)).map(l=>`<div class="item" data-id="${esc(l.id)}"><span class="sw" style="background:${l.color}"></span><div><b>${esc(l.family)}${l===homeLand()?' ⌂':''}</b><small>${esc(l.label||'—')} · ${fmtArea(area(l.points))}</small></div>${firstImg(l)?`<img src="${srcOf(firstImg(l))}" alt="">`:''}${l.media.length?`<span class="cnt">${l.media.length} 📎</span>`:''}</div>`).join('');
   panel.querySelectorAll('.item').forEach(el=>el.onclick=()=>{const l=lands.find(x=>x.id===el.dataset.id);map.fitBounds(L.polygon(l.points).getBounds(),{padding:[30,30]});openForm(l)});
   $('#newBtn').onclick=()=>startDraw({id:uid(),family:'',label:'',notes:'',media:[],points:[],isNew:true});
   if($('#fitBtn'))$('#fitBtn').onclick=fitAll;
   if($('#homeBtn'))$('#homeBtn').onclick=goHome;
+  if($('#bkBtn'))$('#bkBtn').onclick=saveBackup;
 }
 function fitAll(){if(lands.length)map.fitBounds(L.featureGroup(Object.values(layers)).getBounds(),{padding:[30,30]})}
 
@@ -890,7 +901,7 @@ map.on('click',e=>{if(mode==='draw'){draft.points.push([e.latlng.lat,e.latlng.ln
 
 function openForm(l,fromDraw){
   if(!fromDraw)draft={...l,points:l.points.map(p=>[...p])};
-  mode='form';drawLands();draftLayer.clearLayers();
+  mode='form';if(document.body.classList.contains('collapsed'))setPanel(true);drawLands();draftLayer.clearLayers();
   L.polygon(draft.points,{color:'#ffd400',weight:3,fillOpacity:.2,interactive:false}).addTo(draftLayer);
   const fams=[...new Set(lands.map(x=>x.family))];
   panel.innerHTML=`<p class="stat"><b>${fmtArea(area(draft.points))}</b> · perimeter ${Math.round(perimeter(draft.points))} m · ${draft.points.length} corners</p>
@@ -931,8 +942,9 @@ $('#vClose').onclick=()=>{const v=$('#vBody video');if(v)v.pause();$('#vBody').i
 /* ---------- export / import ---------- */
 $('#menuBtn').onclick=()=>$('#menu').classList.toggle('open');
 const stamp=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-$('#expJson').onclick=async()=>{$('#menu').classList.remove('open');const out=[];for(const l of lands){const media=[];for(const m of l.media||[])media.push({...m,data:typeof m.data==='string'?m.data:await blobToData(m.data)});out.push({...l,media})}
-  download('family-lands-'+stamp()+'.json',JSON.stringify({app:'family-lands',version:2,lands:out}),'application/json')};
+$('#expJson').onclick=()=>{$('#menu').classList.remove('open');saveBackup()};
+async function saveBackup(){const out=[];for(const l of lands){const media=[];for(const m of l.media||[])media.push({...m,data:typeof m.data==='string'?m.data:await blobToData(m.data)});out.push({...l,media})}
+  download('family-lands-'+stamp()+'.json',JSON.stringify({app:'family-lands',version:2,lands:out}),'application/json');flash('Backup saved to your Downloads folder')}
 $('#expKml').onclick=()=>{
   const x=s=>esc(s);
   const pm=lands.map(l=>`<Placemark><name>${x(l.family)}${l.label?' - '+x(l.label):''}</name><description>${x(l.notes)} | ${x(fmtArea(area(l.points)))}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${l.points.concat([l.points[0]]).map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
